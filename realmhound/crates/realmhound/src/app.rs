@@ -7554,6 +7554,14 @@ impl RealmHoundApp {
                     "Show the Live Loot overlay",
                 )
                 .changed();
+            ui.add_space(4.0);
+            changed |= shadcn
+                .switch(
+                    ui,
+                    &mut overlays.drop_alert.visible,
+                    "Show the Drop Alert banner",
+                )
+                .changed();
             if overlays.any_visible() && !crate::overlay::platform::is_supported() {
                 #[cfg(target_os = "linux")]
                 let restart_available = crate::overlay::platform::can_restart_for_overlays();
@@ -7588,6 +7596,14 @@ impl RealmHoundApp {
                     ui,
                     &mut overlays.live_loot.locked,
                     "Lock the Live Loot overlay",
+                )
+                .changed();
+            ui.add_space(4.0);
+            changed |= shadcn
+                .switch(
+                    ui,
+                    &mut overlays.drop_alert.locked,
+                    "Lock the Drop Alert banner",
                 )
                 .changed();
         });
@@ -7665,6 +7681,47 @@ impl RealmHoundApp {
             ui.add_space(8.0);
             if shadcn.btn(ui, "🔄 Reset session tally").clicked() {
                 self.overlays.reset_live_loot();
+            }
+        });
+
+        ui.add_space(10.0);
+
+        shadcn.card(ui, "overlay_drop_alert", "Drop Alert banner", |ui| {
+            ui.label(
+                RichText::new(
+                    "A banner that pops up over the game when something good drops. \
+                     While unlocked it stays on screen so you can drag it into place; \
+                     lock it and it only appears for an alert.",
+                )
+                .weak(),
+            );
+            ui.add_space(8.0);
+            changed |= shadcn
+                .switch(ui, &mut overlays.drop_alert_shiny, "Alert on shiny items")
+                .changed();
+            ui.add_space(4.0);
+            changed |= shadcn
+                .switch(ui, &mut overlays.drop_alert_st, "Alert on ST items")
+                .changed();
+            ui.add_space(4.0);
+            changed |= shadcn
+                .switch(ui, &mut overlays.drop_alert_white, "Alert on white bags")
+                .changed();
+            ui.add_space(8.0);
+            ui.label("Banner duration");
+            changed |= shadcn
+                .slider_value(
+                    ui,
+                    "overlay_drop_alert_seconds",
+                    &mut overlays.drop_alert_seconds,
+                    2.0,
+                    20.0,
+                )
+                .changed();
+            ui.label(RichText::new(format!("{:.0} seconds", overlays.drop_alert_seconds)).weak());
+            ui.add_space(8.0);
+            if shadcn.btn(ui, "Preview alert").clicked() {
+                self.overlays.test_drop_alert();
             }
         });
 
