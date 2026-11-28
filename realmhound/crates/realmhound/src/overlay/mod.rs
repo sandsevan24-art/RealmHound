@@ -42,6 +42,7 @@ use crate::rendering::SpriteRenderer;
 
 #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
 mod game;
+mod drop_alert;
 mod live_combat;
 mod live_loot;
 pub mod platform;
@@ -51,6 +52,7 @@ pub mod platform;
 /// given to a window appends [`next_generation`].
 const LIVE_COMBAT_TITLE: &str = "RealmHound Live Combat";
 const LIVE_LOOT_TITLE: &str = "RealmHound Live Loot";
+const DROP_ALERT_TITLE: &str = "RealmHound Drop Alert";
 
 /// Source of the per-window suffix that makes every native overlay title
 /// unique.
@@ -439,6 +441,8 @@ pub struct OverlayManager {
     live_combat: live_combat::LiveCombatOverlay,
     live_loot_window: WindowRuntime,
     live_loot: live_loot::LiveLootOverlay,
+    drop_alert_window: WindowRuntime,
+    drop_alert: drop_alert::DropAlertOverlay,
     /// The game client the overlays attach to.
     #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
     game: game::GameWindow,
@@ -462,6 +466,8 @@ impl OverlayManager {
             live_combat: live_combat::LiveCombatOverlay::default(),
             live_loot_window: WindowRuntime::new(LIVE_LOOT_TITLE),
             live_loot: live_loot::LiveLootOverlay::default(),
+            drop_alert_window: WindowRuntime::new(DROP_ALERT_TITLE),
+            drop_alert: drop_alert::DropAlertOverlay::default(),
             #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
             game: game::GameWindow::default(),
             live_combat_demand: Arc::new(AtomicBool::new(false)),
@@ -480,6 +486,13 @@ impl OverlayManager {
     /// zero.
     pub fn push_live_loot(&mut self, drop: &ProcessedLootDrop) {
         self.live_loot.push(drop);
+        // Same hook, so the Drop Alert sees every drop the tally does.
+        self.drop_alert.push(drop);
+    }
+
+    /// Queue a fake alert so the user can position the Drop Alert window.
+    pub fn test_drop_alert(&mut self) {
+        self.drop_alert.push_test();
     }
 
     /// Clear the Live Loot tallies (new session / user reset).
@@ -511,6 +524,7 @@ impl OverlayManager {
             self.live_combat_demand.store(false, Ordering::Relaxed);
             self.live_combat_window.closed();
             self.live_loot_window.closed();
+            self.drop_alert_window.closed();
             return false;
         }
         let mut cfg = s.overlays.clone();
@@ -542,8 +556,16 @@ impl OverlayManager {
         // The rate is deliberate, not "as fast as the display will go": the
         // main window is demand-driven everywhere else, and each overlay frame
         // drags its entire UI along.
-        let animating =
-            cfg.live_combat.visible && !cfg.live_combat.minimized && live.iter().any(|f| !f.ended);
+        let alert_filter = drop_alert::AlertFilter {
+            white: cfg.drop_alert_white,
+            st: cfg.drop_alert_st,
+            shiny: cfg.drop_alert_shiny,
+        };
+        let alert_lifetime = cfg.drop_alert_duration();
+        let alert_live =
+            cfg.drop_alert.visible && self.drop_alert.is_active(&alert_filter, alert_lifetime);
+        let animating = alert_live
+            || (cfg.live_combat.visible && !cfg.live_combat.minimized && live.iter().any(|f| !f.ended));
         ctx.request_repaint_after(if !attached {
             DETACHED_POLL_INTERVAL
         } else if animating {
@@ -606,8 +628,33 @@ impl OverlayManager {
             self.live_loot_window.closed();
         }
 
+        // The alert window only exists while an alert is live, or while it is
+        // unlocked so it can be dragged into place.
+        if cfg.drop_alert.visible && (alert_live || !cfg.drop_alert.locked) {
+            let mut content = drop_alert::DropAlertContent {
+                overlay: &mut self.drop_alert,
+                filter: alert_filter,
+                lifetime: alert_lifetime,
+                locked: cfg.drop_alert.locked,
+            };
+            let embedded = show_window(
+                ctx,
+                &mut self.drop_alert_window,
+                &mut cfg.drop_alert,
+                opacity,
+                attached,
+                sprites,
+                &mut content,
+            );
+            overlays_active |= attached && !embedded && cfg.drop_alert.visible;
+            self.warn_if_embedded(embedded);
+        } else {
+            self.drop_alert_window.closed();
+        }
+
         if cfg.live_combat != before.live_combat
             || cfg.live_loot != before.live_loot
+            || cfg.drop_alert != before.drop_alert
             || cfg.live_combat_follow_me != before.live_combat_follow_me
             || cfg.live_combat_share_bars != before.live_combat_share_bars
         {
@@ -617,6 +664,7 @@ impl OverlayManager {
                 // changed after this clone was taken.
                 s.overlays.live_combat = cfg.live_combat.clone();
                 s.overlays.live_loot = cfg.live_loot.clone();
+                s.overlays.drop_alert = cfg.drop_alert.clone();
                 s.overlays.live_combat_follow_me = cfg.live_combat_follow_me;
                 s.overlays.live_combat_share_bars = cfg.live_combat_share_bars;
             }
