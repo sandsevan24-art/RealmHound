@@ -213,6 +213,27 @@ pub struct OverlaySettings {
     #[serde(default = "default_live_loot_overlay", alias = "loot")]
     pub live_loot: OverlayWindowSettings,
 
+    /// Drop Alert overlay window: a banner that pops up when a white bag, an
+    /// ST item or a shiny item drops.
+    #[serde(default = "default_drop_alert_overlay")]
+    pub drop_alert: OverlayWindowSettings,
+
+    /// Drop Alert fires for white bags.
+    #[serde(default = "default_true")]
+    pub drop_alert_white: bool,
+
+    /// Drop Alert fires for bags containing an ST item.
+    #[serde(default = "default_true")]
+    pub drop_alert_st: bool,
+
+    /// Drop Alert fires for bags containing a shiny item.
+    #[serde(default = "default_true")]
+    pub drop_alert_shiny: bool,
+
+    /// How long a Drop Alert banner stays up, in seconds.
+    #[serde(default = "default_drop_alert_seconds")]
+    pub drop_alert_seconds: f32,
+
     /// Shared window opacity for every overlay, `0.2`-`1.0`.
     #[serde(default = "default_overlay_opacity")]
     pub opacity: f32,
@@ -251,6 +272,14 @@ fn default_live_loot_overlay() -> OverlayWindowSettings {
     OverlayWindowSettings::at(320.0, 180.0)
 }
 
+fn default_drop_alert_overlay() -> OverlayWindowSettings {
+    OverlayWindowSettings::at(520.0, 150.0)
+}
+
+fn default_drop_alert_seconds() -> f32 {
+    6.0
+}
+
 fn default_overlay_opacity() -> f32 {
     0.9
 }
@@ -264,6 +293,11 @@ impl Default for OverlaySettings {
         Self {
             live_combat: default_live_combat_overlay(),
             live_loot: default_live_loot_overlay(),
+            drop_alert: default_drop_alert_overlay(),
+            drop_alert_white: true,
+            drop_alert_st: true,
+            drop_alert_shiny: true,
+            drop_alert_seconds: default_drop_alert_seconds(),
             opacity: default_overlay_opacity(),
             live_combat_follow_me: true,
             live_combat_class_icons: false,
@@ -287,9 +321,20 @@ impl OverlaySettings {
             .clamp(0.0, MAX_LIVE_COMBAT_ROWS) as usize
     }
 
+    /// Drop Alert banner lifetime, clamped to a range that is readable but
+    /// cannot leave a stale banner on screen.
+    pub fn drop_alert_duration(&self) -> std::time::Duration {
+        let secs = if self.drop_alert_seconds.is_finite() {
+            self.drop_alert_seconds.clamp(2.0, 20.0)
+        } else {
+            default_drop_alert_seconds()
+        };
+        std::time::Duration::from_secs_f32(secs)
+    }
+
     /// Whether any overlay window is currently shown.
     pub fn any_visible(&self) -> bool {
-        self.live_combat.visible || self.live_loot.visible
+        self.live_combat.visible || self.live_loot.visible || self.drop_alert.visible
     }
 
     /// Copy the user-editable preferences from `other`, leaving window geometry
@@ -303,6 +348,12 @@ impl OverlaySettings {
         self.live_combat.locked = other.live_combat.locked;
         self.live_loot.visible = other.live_loot.visible;
         self.live_loot.locked = other.live_loot.locked;
+        self.drop_alert.visible = other.drop_alert.visible;
+        self.drop_alert.locked = other.drop_alert.locked;
+        self.drop_alert_white = other.drop_alert_white;
+        self.drop_alert_st = other.drop_alert_st;
+        self.drop_alert_shiny = other.drop_alert_shiny;
+        self.drop_alert_seconds = other.drop_alert_seconds;
         self.opacity = other.opacity;
         self.live_combat_follow_me = other.live_combat_follow_me;
         self.live_combat_class_icons = other.live_combat_class_icons;
@@ -3220,6 +3271,14 @@ mod tests {
         assert_eq!(back.realm_events.veteran.overrides.len(), 1);
         assert_eq!(back.realm_events.veteran.overrides[0].boss_id, 22146);
         assert_eq!(back.realm_events.veteran.overrides[0].volume, 0.8);
+    }
+
+    #[test]
+    fn drop_alert_defaults_when_missing_from_saved_settings() {
+        let parsed: OverlaySettings = serde_json::from_str(r#"{ "opacity": 0.5 }"#).unwrap();
+        assert!(!parsed.drop_alert.visible);
+        assert!(parsed.drop_alert_white && parsed.drop_alert_st && parsed.drop_alert_shiny);
+        assert_eq!(parsed.drop_alert_duration().as_secs(), 6);
     }
 
     #[test]
